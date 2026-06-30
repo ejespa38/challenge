@@ -1,0 +1,16 @@
+{
+  "name": "배드민턴 점수판",
+  "short_name": "점수판",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background-color": "#121212",
+  "theme-color": "#1e1e1e",
+  "orientation": "landscape",
+  "icons": [
+    {
+      "src": "https://cdn.glitch.global/60d8c067-e95e-4bb2-b671-893c52eefbf4/icon.png?v=1",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

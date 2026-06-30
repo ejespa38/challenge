@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>배드민턴 와이드 판독 시스템</title>
+    <style>
+        body { 
+            background: #111; 
+            color: #fff; 
+            text-align: center; 
+            font-family: sans-serif; 
+            margin: 0; 
+            padding: 10px; 
+            /* 가로 모드 사용을 권장하는 배경 메시지용 */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        /* 와이드 화면에 맞춘 16:9 래퍼 */
+        #wrap { 
+            position: relative; 
+            width: 100%; 
+            max-width: 800px; /* PC에서는 좀 더 크게 표시 */
+            aspect-ratio: 16 / 9; /* 가로형 와이드 비율 적용 */
+            margin: 0 auto; 
+            background: #000; 
+            border: 2px solid #333;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        
+        #video, #uiCanvas { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%; 
+            object-fit: cover; 
+        }
+        
+        #uiCanvas { cursor: crosshair; touch-action: none; }
+        
+        /* 초기 카메라 시작 버튼 오버레이 */
+        #startCameraOverlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 50;
+        }
+
+        .start-btn {
+            background: #27ae60;
+            color: #fff;
+            padding: 15px 30px;
+            font-size: 20px;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        .start-btn:active { background: #2ecc71; transform: scale(0.95); }
+
+        .controls { 
+            width: 100%; 
+            max-width: 800px; 
+            margin: 10px 0; 
+            display: flex; 
+            gap: 10px; 
+        }
+        
+        select { 
+            flex: 1; 
+            padding: 12px; 
+            font-size: 16px; 
+            background: #333; 
+            color: #fff; 
+            border: 1px solid #555; 
+            border-radius: 5px;
+        }
+        
+        .action-btn { 
+            padding: 12px 20px; 
+            font-size: 16px; 
+            background: #e67e22; 
+            color: #fff; 
+            border: none; 
+            font-weight: bold; 
+            cursor: pointer; 
+            border-radius: 5px;
+        }
+        
+        #log { 
+            width: 100%; 
+            max-width: 800px; 
+            height: 120px; 
+            background: #222; 
+            border: 1px solid #444; 
+            overflow-y: auto; 
+            text-align: left; 
+            padding: 10px; 
+            box-sizing: border-box; 
+            font-size: 13px; 
+            color: #0f0; 
+            border-radius: 5px;
+        }
+        
+        /* 판독창 오버레이 */
+        #overlay { 
+            display: none; 
+            position: fixed; 
+            top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.95); 
+            z-index: 999; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        
+        #pVideo { 
+            background: #000; 
+            width: 100%; 
+            max-width: 800px; 
+            border: 2px solid gold; 
+            aspect-ratio: 16 / 9; /* 와이드 비율 맞춤 */
+        }
+        
+        .slider-container { width: 100%; max-width: 800px; display: flex; align-items: center; gap: 10px; margin-top: 15px; }
+        #timeSlider { flex: 1; height: 30px; }
+        .time-text { font-size: 14px; width: 50px; text-align: center; font-family: monospace; }
+        
+        .player-controls { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; width: 100%; max-width: 800px; }
+        .player-controls button { background: #34495e; color: white; border:none; padding: 12px 15px; font-size: 14px; flex: 1; border-radius: 4px; }
+        .close-btn { background: #e74c3c !important; width: 100%; max-width: 800px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <h3 style="margin-bottom: 5px;">배드민턴 와이드 판독 (스마트폰 가로 권장)</h3>
+    
+    <div id="wrap">
+        <video id="video" playsinline muted></video>
+        <canvas id="uiCanvas" width="640" height="360"></canvas>
+        
+        <div id="startCameraOverlay">
+            <p style="color:#ddd; margin-bottom: 20px; font-size: 14px;">보안 정책상 사용자가 직접 실행해야 합니다.</p>
+            <button class="start-btn" onclick="startCamera()">카메라 권한 허용 및 시작</button>
+        </div>
+    </div>
+    
+    <div class="controls">
+        <select id="eventList"><option value="-1">이벤트 감지 대기 중...</option></select>
+        <button class="action-btn" id="playBtn">구간 판독</button>
+    </div>
+    
+    <div id="log">안내: 스마트폰을 가로로 돌린 후 카메라 시작 버튼을 눌러주세요.<br>※ 반드시 https:// 환경에서 실행해야 카메라가 작동합니다.</div>
+
+    <div id="overlay">
+        <h3 style="color: gold; margin: 0 0 10px 0;">정밀 영상 판독창</h3>
+        <video id="pVideo" playsinline></video>
+        
+        <div class="slider-container">
+            <span class="time-text" id="currTime">00:00</span>
+            <input type="range" id="timeSlider" step="0.01" value="0">
+            <span class="time-text" id="totalTime">00:00</span>
+        </div>
+        
+        <div class="player-controls">
+            <button onclick="stepFrame(-1)">◀ 1프레임</button>
+            <button onclick="togglePause()" id="pauseBtn">일시정지</button>
+            <button onclick="stepFrame(1)">1프레임 ▶</button>
+        </div>
+        
+        <div class="player-controls" style="margin-top: 5px;">
+            <select id="speedSelect" onchange="changeSpeed(this.value)">
+                <option value="0.5">0.5x 재생</option>
+                <option value="0.25" selected>0.25x (정밀 판독)</option>
+                <option value="0.1">0.1x (초슬로우)</option>
+                <option value="1.0">1.0x (정속)</option>
+            </select>
+        </div>
+        
+        <button class="action-btn close-btn" onclick="closePlayer()">판독 종료 및 코트 복귀</button>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const uiCanvas = document.getElementById('uiCanvas');
+        const uiCtx = uiCanvas.getContext('2d');
+        const eventList = document.getElementById('eventList');
+        const logBox = document.getElementById('log');
+        
+        const pVideo = document.getElementById('pVideo');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const speedSelect = document.getElementById('speedSelect');
+        const timeSlider = document.getElementById('timeSlider');
+        const currTimeDisp = document.getElementById('currTime');
+        const totalTimeDisp = document.getElementById('totalTime');
+        
+        // 버퍼 해상도 역시 16:9 비율인 640x360으로 수정
+        const bufferCanvas = document.createElement('canvas');
+        bufferCanvas.width = 640; bufferCanvas.height = 360;
+        const bCtx = bufferCanvas.getContext('2d', { willReadFrequently: true });
+
+        // 그리드 총 144칸 (가로 16칸 x 세로 9칸)
+        let grid = new Array(144).fill(false);
+        let eventLogs = [];
+        let recordedChunks = [];
+        let recordingStartTime = 0;
+
+        function addLog(msg) {
+             const newDiv = document.createElement('div');
+             newDiv.textContent = msg; 
+             logBox.prepend(newDiv); 
+             while (logBox.children.length > 20) {
+                  logBox.removeChild(logBox.lastChild);
+             }
+        }
+
+        // 사용자가 명시적으로 버튼을 눌렀을 때 실행되는 카메라 함수
+        function startCamera() {
+            document.getElementById('startCameraOverlay').style.display = 'none';
+            addLog("카메라 연결 시도 중...");
+
+            // 후면 카메라 와이드 해상도 요청
+            const constraints = { 
+                video: { 
+                    facingMode: "environment", 
+                    width: { ideal: 640 },
+                    height: { ideal: 360 },
+                    frameRate: { ideal: 60 } 
+                },
+                audio: false 
+            };
+
+            navigator.mediaDevices.getUserMedia(constraints)
+            .then(stream => {
+                video.srcObject = stream;
+                // 명시적인 play() 호출로 모바일 브라우저 보안 우회
+                video.play().then(() => {
+                    const mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+                    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+                    
+                    recordingStartTime = Date.now();
+                    mediaRecorder.start(100);
+                    addLog("카메라 구동 성공. 와이드 구간 감지 시작.");
+                    requestAnimationFrame(detectMotion);
+                }).catch(e => {
+                    addLog("비디오 재생 실패: " + e.message);
+                });
+            }).catch(err => {
+                let errorMsg = "카메라 오류: " + err.message;
+                if (err.name === "NotAllowedError") errorMsg += " (브라우저 설정에서 카메라 권한을 허용해주세요.)";
+                else if (location.protocol !== 'https:' && location.hostname !== 'localhost') errorMsg = "보안 경고: 스마트폰 카메라를 켜려면 사이트 주소가 반드시 https:// 로 시작해야 합니다.";
+                addLog(errorMsg);
+                document.getElementById('startCameraOverlay').style.display = 'flex'; // 실패 시 버튼 다시 표시
+            });
+        }
+
+        // UI 그리기 (640x360 해상도)
+        function drawUI() {
+            uiCtx.clearRect(0, 0, 640, 360);
+            uiCtx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+            // 가로 16칸
+            for(let i=0; i<=16; i++) { uiCtx.beginPath(); uiCtx.moveTo(i*40, 0); uiCtx.lineTo(i*40, 360); uiCtx.stroke(); }
+            // 세로 9칸 (360/40)
+            for(let i=0; i<=9; i++) { uiCtx.beginPath(); uiCtx.moveTo(0, i*40); uiCtx.lineTo(640, i*40); uiCtx.stroke(); }
+            
+            grid.forEach((active, i) => {
+                if(active) { 
+                    let gx = (i % 16) * 40;
+                    let gy = Math.floor(i / 16) * 40;
+                    uiCtx.fillStyle = 'rgba(255, 0, 0, 0.4)'; 
+                    uiCtx.fillRect(gx, gy, 40, 40); 
+                }
+            });
+        }
+
+        // 좌표 보정 함수 (16:9 와이드 대응)
+        function handleGridInteraction(e) {
+            e.preventDefault(); 
+            const rect = uiCanvas.getBoundingClientRect();
+            
+            const scaleX = uiCanvas.width / rect.width;
+            const scaleY = uiCanvas.height / rect.height;
+            
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            const x = Math.floor(((clientX - rect.left) * scaleX) / 40);
+            const y = Math.floor(((clientY - rect.top) * scaleY) / 40);
+
+            // 그리드 범위 제한 (16칸 x 9칸)
+            if (x >= 0 && x < 16 && y >= 0 && y < 9) {
+                grid[y * 16 + x] = !grid[y * 16 + x];
+                drawUI();
+            }
+        }
+
+        uiCanvas.addEventListener('mousedown', handleGridInteraction);
+        uiCanvas.addEventListener('touchstart', handleGridInteraction, {passive: false});
+
+        let prevFrame = null;
+        let lastEventTime = 0;
+
+        function detectMotion() {
+            if (video.readyState !== video.HAVE_ENOUGH_DATA) {
+                requestAnimationFrame(detectMotion);
+                return;
+            }
+
+            bCtx.drawImage(video, 0, 0, 640, 360);
+            const currFrame = bCtx.getImageData(0, 0, 640, 360).data;
+
+            if (prevFrame) {
+                grid.forEach((active, i) => {
+                    if (!active) return;
+                    let changes = 0;
+                    const gx = (i % 16) * 40; 
+                    const gy = Math.floor(i / 16) * 40;
+
+                    for (let y = 0; y < 40; y += 4) {
+                        for (let x = 0; x < 40; x += 4) {
+                            const idx = ((gy + y) * 640 + (gx + x)) * 4;
+                            const currGray = (currFrame[idx] + currFrame[idx+1] + currFrame[idx+2]) / 3;
+                            const prevGray = (prevFrame[idx] + prevFrame[idx+1] + prevFrame[idx+2]) / 3;
+                            if (Math.abs(currGray - prevGray) > 40) changes++;
+                        }
+                    }
+
+                    const now = Date.now();
+                    if (changes > 8 && (now - lastEventTime > 1500)) {
+                        lastEventTime = now;
+                        eventLogs.push(now);
+                        const eventIndex = eventLogs.length - 1;
+                        const timeStr = new Date(now).toLocaleTimeString();
+                        
+                        addLog(`🔥 [이벤트 ${eventIndex + 1}] 와이드 라인 감지! (${timeStr})`);
+                        
+                        if(eventLogs.length === 1) eventList.innerHTML = '';
+                        const opt = document.createElement('option');
+                        opt.value = eventIndex;
+                        opt.text = `이벤트 ${eventIndex + 1} (${timeStr})`;
+                        eventList.appendChild(opt);
+                        eventList.value = eventIndex;
+                    }
+                });
+            }
+            prevFrame = new Uint8ClampedArray(currFrame);
+            requestAnimationFrame(detectMotion);
+        }
+
+        // 판독 재생 로직 (기존과 동일)
+        document.getElementById('playBtn').onclick = () => {
+            const idx = parseInt(eventList.value);
+            if (idx === -1 || eventLogs.length === 0) { alert("감지된 이벤트가 없습니다."); return; }
+
+            const superBlob = new Blob(recordedChunks, { type: 'video/webm' });
+            pVideo.src = URL.createObjectURL(superBlob);
+            document.getElementById('overlay').style.display = 'flex';
+
+            pVideo.onloadeddata = () => {
+                const eventTime = eventLogs[idx];
+                const timeOffset = (eventTime - recordingStartTime) / 1000;
+                
+                if(pVideo.duration && pVideo.duration !== Infinity) {
+                    timeSlider.max = pVideo.duration;
+                    totalTimeDisp.innerText = formatTime(pVideo.duration);
+                } else {
+                    timeSlider.max = timeOffset + 5; 
+                    totalTimeDisp.innerText = formatTime(timeOffset + 5);
+                }
+
+                pVideo.currentTime = Math.max(0, timeOffset - 2); 
+                pVideo.playbackRate = parseFloat(speedSelect.value);
+                pVideo.play();
+                pauseBtn.innerText = "일시정지";
+            };
+        };
+
+        let isDragging = false;
+        pVideo.addEventListener('timeupdate', () => {
+            if (!isDragging) {
+                timeSlider.value = pVideo.currentTime;
+                currTimeDisp.innerText = formatTime(pVideo.currentTime);
+            }
+        });
+
+        timeSlider.addEventListener('input', () => {
+            isDragging = true;
+            pVideo.currentTime = timeSlider.value;
+            currTimeDisp.innerText = formatTime(pVideo.currentTime);
+        });
+
+        timeSlider.addEventListener('change', () => { isDragging = false; });
+
+        function formatTime(sec) {
+            let m = Math.floor(sec / 60);
+            let s = Math.floor(sec % 60);
+            return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+
+        function changeSpeed(val) { pVideo.playbackRate = parseFloat(val); }
+
+        function togglePause() {
+            if (pVideo.paused) {
+                pVideo.play();
+                pauseBtn.innerText = "일시정지";
+            } else {
+                pVideo.pause();
+                pauseBtn.innerText = "재생";
+            }
+        }
+
+        function stepFrame(dir) {
+            pVideo.pause();
+            pauseBtn.innerText = "재생";
+            pVideo.currentTime += dir * (1 / 60);
+            timeSlider.value = pVideo.currentTime;
+            currTimeDisp.innerText = formatTime(pVideo.currentTime);
+        }
+
+        function closePlayer() {
+            pVideo.pause();
+            pVideo.src = "";
+            document.getElementById('overlay').style.display = 'none';
+        }
+
+        drawUI();
+    </script>
+</body>
+</html>
